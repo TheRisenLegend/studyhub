@@ -717,6 +717,8 @@
     .modal { padding: 1.15rem; max-height: 92vh; }
   }
 </style>
+<!-- DOMPurify (lokal) — bereinigt Notiz-HTML -->
+<script src="vendor/purify.min.js"></script>
 </head>
 <body>
 <div class="app">
@@ -1240,11 +1242,16 @@ function emptyState(msg) {
 
 /* ============ HTML helpers (notes are stored as HTML since v2) ============ */
 function looksLikeHtml(s) { return /<\/?[a-z][\s\S]*>/i.test(s || ""); }
+const NOTE_TAGS = ["b", "i", "u", "s", "strike", "strong", "em", "mark", "sub", "sup", "p", "br", "hr", "div", "span", "font",
+  "ul", "ol", "li", "h1", "h2", "h3", "h4", "blockquote", "pre", "code", "table", "thead", "tbody", "tr", "th", "td", "a"];
+const NOTE_ATTRS = ["style", "class", "color", "face", "size", "align", "href", "title"];
 function sanitizeHtml(html) {
-  return String(html || "")
-    .replace(/<\/?(script|style|iframe|object|embed|link|meta)[^>]*>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(href|src)\s*=\s*(['"]?)\s*javascript:[^'">]*\2/gi, '$1="#"');
+  /* Allowlist-Sanitizer (DOMPurify): entfernt Skripte, Event-Handler, javascript:-Links, iframes, Formulare usw. */
+  if (window.DOMPurify && DOMPurify.isSupported) {
+    return DOMPurify.sanitize(String(html || ""), { ALLOWED_TAGS: NOTE_TAGS, ALLOWED_ATTR: NOTE_ATTRS, ALLOW_DATA_ATTR: false });
+  }
+  /* Fallback ohne DOMPurify: nur Text anzeigen, nie rohes HTML */
+  return esc(stripHtml(html)).replace(/\n/g, "<br>");
 }
 function stripHtml(html) {
   return String(html || "")
@@ -1851,7 +1858,7 @@ function viewNotes() {
 /* ============ Snippets view ============ */
 function viewCode() {
   const q = state.snippetSearch.toLowerCase();
-  const langs = ["Alle"].concat([...new Set(state.snippets.map(function (s) { return s.language; }))].sort());
+  const langs = ["Alle"].concat([...new Set(state.snippets.map(function (s) { return s.language; }))].filter(function (l) { return LANGUAGES.indexOf(l) >= 0; }).sort());
   const filtered = state.snippets
     .filter(function (s) { return state.langFilter === "Alle" || s.language === state.langFilter; })
     .filter(function (s) {
@@ -2354,7 +2361,7 @@ function viewLegal() {
     '<div class="card legal-card">' +
     "<h2>Datenschutzerklärung</h2>" +
     "<h3>1. Allgemeines</h3>" +
-    "<p>Diese Website ist ein privates, nicht-kommerzielles Studienprojekt. Der Betreiber erhebt, speichert oder verarbeitet selbst keine personenbezogenen Daten der Besucher. Es gibt kein Tracking, keine Analyse-Tools, keine Werbung und keine Cookies.</p>" +
+    "<p>Diese Website ist ein privates, nicht-kommerzielles Studienprojekt. Der Betreiber erhebt, speichert oder verarbeitet selbst keine personenbezogenen Daten der Besucher. Es gibt kein Tracking, keine Analyse-Tools, keine Werbung und keine Cookies. Alle verwendeten Programmbibliotheken (z. B. Mermaid für Diagramme, DOMPurify) liegen auf demselben Server wie diese Seite; es werden keine Inhalte von fremden Servern (CDNs, Schriftanbietern o. Ä.) nachgeladen.</p>" +
     "<h3>2. Hosting über GitHub Pages</h3>" +
     '<p>Diese Website wird über GitHub Pages gehostet, einen Dienst der GitHub Inc., 88 Colin P. Kelly Jr St, San Francisco, CA 94107, USA. Beim Aufruf der Seite verarbeitet GitHub technisch notwendige Daten (insbesondere IP-Adressen in Server-Logfiles), um die Website bereitzustellen und die Sicherheit des Dienstes zu gewährleisten (Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO — berechtigtes Interesse am sicheren Betrieb). GitHub gibt an, nach dem EU-US Data Privacy Framework zertifiziert zu sein. Details: <a href="https://docs.github.com/de/site-policy/privacy-policies/github-privacy-statement" target="_blank" rel="noreferrer">GitHub Privacy Statement</a>.</p>' +
     "<h3>3. Lokale Speicherung (localStorage)</h3>" +
@@ -2363,7 +2370,7 @@ function viewLegal() {
     "<p>Nach der DSGVO bestehen Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch sowie ein Beschwerderecht bei einer Aufsichtsbehörde. Da der Betreiber selbst keine personenbezogenen Daten verarbeitet, richten sich Anfragen zum Hosting an GitHub (siehe oben).</p>" +
     "<h3>5. Haftung für Links</h3>" +
     "<p>Für Inhalte externer Links wird keine Haftung übernommen; dafür ist stets der jeweilige Anbieter verantwortlich.</p>" +
-    '<p class="legal-stand">Stand: Juni 2026</p>' +
+    '<p class="legal-stand">Stand: Dezember 2026</p>' +
     "</div></div>";
 }
 
@@ -2420,9 +2427,31 @@ function importBackup(e) {
     render();
   });
 }
+/* Importierte Daten bereinigen: IDs landen in onclick-Attributen und müssen daher harmlos sein. */
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+function cleanImportedObj(o, isItem) {
+  const out = {};
+  Object.keys(o).forEach(function (k) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") return;
+    let v = o[k];
+    if (Array.isArray(v)) {
+      v = v.map(function (x) { return x && typeof x === "object" && !Array.isArray(x) ? cleanImportedObj(x, false) : x; });
+    } else if (v && typeof v === "object") {
+      v = cleanImportedObj(v, false);
+    }
+    out[k] = v;
+  });
+  if ((isItem || "id" in out) && !SAFE_ID.test(String(out.id))) out.id = uid();
+  if ("language" in out && LANGUAGES.indexOf(out.language) < 0) out.language = "Other";
+  return out;
+}
 function applyImport() {
   const p = state.pendingImport;
-  const arr = function (x) { return Array.isArray(x) ? x : []; };
+  const arr = function (x) {
+    return (Array.isArray(x) ? x : [])
+      .filter(function (o) { return o && typeof o === "object" && !Array.isArray(o); })
+      .map(function (o) { return cleanImportedObj(o, true); });
+  };
   state.exams = arr(p.exams);
   state.todos = arr(p.todos);
   state.notes = arr(p.notes);
@@ -2477,11 +2506,34 @@ function render() {
   renderMermaid();
 }
 
-/* Mermaid-UML in Aufgabenblättern zeichnen (Bibliothek wird als ESM-Modul geladen). */
+/* Mermaid-UML in Aufgabenblättern zeichnen. Die Bibliothek liegt lokal (vendor/) und wird erst geladen,
+   wenn wirklich ein Diagramm angezeigt wird — keine Verbindung zu fremden Servern. */
+let mermaidLoading = false;
 function renderMermaid() {
-  if (!window.__mermaid) { return; }   // noch nicht geladen -> Modul ruft renderMermaid() nach Init erneut
   const nodes = document.querySelectorAll(".mermaid:not([data-processed])");
   if (!nodes.length) { return; }
+  if (!window.__mermaid) {
+    if (mermaidLoading) { return; }
+    mermaidLoading = true;
+    const sc = document.createElement("script");
+    sc.src = "vendor/mermaid.min.js";
+    sc.onload = function () {
+      window.mermaid.initialize({
+        startOnLoad: false,
+        theme: "neutral",
+        securityLevel: "strict",
+        themeVariables: { fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: "13px" }
+      });
+      window.__mermaid = window.mermaid;
+      renderMermaid();
+    };
+    sc.onerror = function () {
+      mermaidLoading = false;
+      console.warn("[studyhub] Mermaid konnte nicht geladen werden. UML wird als Text angezeigt.");
+    };
+    document.head.appendChild(sc);
+    return;
+  }
   try { window.__mermaid.run({ nodes: nodes }); }
   catch (e) { /* Diagramm fehlgeschlagen — Quelltext bleibt sichtbar */ }
 }
@@ -2616,11 +2668,13 @@ function insertNoteFile(e) {
   if (!file) return;
   file.text().then(function (text) {
     const name = file.name.replace(/\.[^.]+$/, "").trim();
+    /* Nur echte .html-Dateien als HTML behandeln; Markdown/Text mit <tags> wird escaped gerendert */
+    const isHtmlFile = /\.html?$/i.test(file.name);
     const n = {
       id: uid(),
       title: name || "Importierte Notiz",
       subject: "Allgemein",
-      content: text,
+      content: isHtmlFile || !looksLikeHtml(text) ? text : renderMarkdown(text),
       updatedAt: file.lastModified || Date.now()
     };
     state.notes.unshift(n);
@@ -2767,22 +2821,6 @@ document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" && state.modal) { closeModal(); }
 });
 render();
-</script>
-<!-- Mermaid als ESM-Modul (für echte UML-Klassendiagramme in den Aufgabenblättern) -->
-<script type="module">
-  try {
-    const mermaid = (await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs")).default;
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: "neutral",
-      securityLevel: "strict",
-      themeVariables: { fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: "13px" }
-    });
-    window.__mermaid = mermaid;
-    if (typeof window.renderMermaid === "function") { window.renderMermaid(); }
-  } catch (e) {
-    console.warn("[studyhub] Mermaid konnte nicht geladen werden (offline?). UML wird als Text angezeigt.", e);
-  }
 </script>
 </body>
 </html>

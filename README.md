@@ -15,15 +15,13 @@ Alle Daten werden in `localStorage` gespeichert — kein Server nötig.
 
 ## Nutzung
 
-Die aktuelle Version ist `Study Hub v3.html` — einfach im Browser öffnen. Fertig.
-
-Für GitHub Pages: Datei in `index.html` umbenennen, dann ist die Seite unter `https://<username>.github.io/<repo>/` erreichbar.
+Die aktuelle Version ist `index.html` — einfach im Browser öffnen (live über GitHub Pages). Alte Versionen liegen nur noch in der Git-Historie.
 
 Hinweis: Die Browser-Benachrichtigung fragt beim ersten Start des Timers nach Erlaubnis. Sie funktioniert nur, wenn die Seite über `http(s)` oder als lokale Datei im Browser läuft und Benachrichtigungen erlaubt sind.
 
 ## Technik
 
-- Vanilla HTML / CSS / JavaScript, eine Datei
+- Vanilla HTML / CSS / JavaScript, eine Datei; Bibliotheken lokal in `vendor/` (Mermaid für UML, DOMPurify für Notiz-HTML), keine CDNs
 - Dark Theme (#0e0e12), Akzent Electric Indigo (#6B6EF9)
 - Responsiv: Sidebar wird auf Mobilgeräten (< 768 px) zur Bottom-Tab-Bar
 - localStorage-Keys: `exams`, `todos`, `notes`, `snippets`, `pomo`
